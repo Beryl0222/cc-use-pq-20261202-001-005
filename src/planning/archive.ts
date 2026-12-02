@@ -20,7 +20,7 @@ function tensorSpec(value: unknown, path: string): TensorSpec {
 }
 
 function readCall(value: unknown, path: string): KernelCall {
-  const raw = fields(value, path, ["kind"], ["layout", "strides"]);
+  const raw = fields(value, path, ["kind"], ["layout", "strides", "inputWidth", "k"]);
   switch (raw.kind) {
     case "point-dense":
     case "point-strided": {
@@ -55,6 +55,19 @@ function readCall(value: unknown, path: string): KernelCall {
         width: integer(data.width, path + ".width", 1, MAX_ELEMENTS),
         inner: integer(data.inner, path + ".inner", 1, MAX_ELEMENTS),
       } };
+    }
+    case "topk-axis": {
+      const data = fields(raw.layout, path + ".layout", ["outer", "width", "inner"]);
+      return {
+        kind: "topk-axis",
+        layout: {
+          outer: integer(data.outer, path + ".outer", 1, MAX_ELEMENTS),
+          width: integer(data.width, path + ".width", 1, MAX_ELEMENTS),
+          inner: integer(data.inner, path + ".inner", 1, MAX_ELEMENTS),
+        },
+        inputWidth: integer(raw.inputWidth, path + ".inputWidth", 1, MAX_ELEMENTS),
+        k: integer(raw.k, path + ".k", 1, MAX_ELEMENTS),
+      };
     }
     case "transpose-copy":
       return { kind: raw.kind, strides: integers(raw.strides, path + ".strides", 1) };

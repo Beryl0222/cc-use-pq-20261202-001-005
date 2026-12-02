@@ -9,6 +9,7 @@ export type KernelCall =
   | { kind: "point-strided" | "point-dense"; layout: PointLayout }
   | { kind: "matmul-scalar" | "matmul-tiled" | "matmul-packed"; layout: MatrixLayout }
   | { kind: "reduce-axis" | "softmax-axis"; layout: AxisLayout }
+  | { kind: "topk-axis"; layout: AxisLayout; inputWidth: number; k: number }
   | { kind: "relu-dense" }
   | { kind: "transpose-copy"; strides: number[] };
 
@@ -35,6 +36,15 @@ export function prepareKernel(bound: BoundNode, policy: KernelPolicy): KernelCal
       return { kind: "reduce-axis", layout: axisLayout(bound.inputs[0].shape, bound.node.axis) };
     case "softmax":
       return { kind: "softmax-axis", layout: axisLayout(bound.inputs[0].shape, bound.node.axis) };
+    case "topk":
+    case "softmax-topk":
+    case "topk-softmax":
+      return {
+        kind: "topk-axis",
+        layout: axisLayout(bound.output.shape, bound.node.axis),
+        inputWidth: axisLayout(bound.inputs[0].shape, bound.node.axis).width,
+        k: bound.node.k,
+      };
     case "transpose":
       return { kind: "transpose-copy", strides: transposeStrides(bound.inputs[0].shape, bound.node.perm) };
   }
@@ -55,6 +65,8 @@ export function kernelCost(bound: BoundNode, call: KernelCall): { scratchBytes: 
       return { scratchBytes: 0, visits: items * call.layout.k };
     case "softmax-axis":
       return { scratchBytes: 0, visits: items * 3 };
+    case "topk-axis":
+      return { scratchBytes: 2 * call.inputWidth * 8, visits: count(bound.inputs[0].shape) * 3 };
     case "reduce-axis":
       return { scratchBytes: 0, visits: count(bound.inputs[0].shape) * (bound.node.op === "mean" ? 2 : 1) };
     default:

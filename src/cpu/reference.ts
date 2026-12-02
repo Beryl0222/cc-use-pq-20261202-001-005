@@ -1,6 +1,9 @@
 import { BoundGraph, BoundNode } from "../graph/bind.js";
 import { count, round, TensorLiteral } from "../graph/tensor.js";
 import { demand } from "../graph/wire.js";
+import { isTopKOp, Node } from "../graph/contract.js";
+import { axisLayout } from "./layout.js";
+import { createTopKScratch, exactTopKLine, gatherLine } from "./topk.js";
 
 function coordinate(index: number, shape: readonly number[]): number[] {
   const parts: number[] = [];
@@ -77,6 +80,10 @@ function evaluate(bound: BoundNode, operands: TensorLiteral[]): TensorLiteral {
       }
       case "softmax":
         throw new Error("softmax 使用独立切片路径");
+      case "topk":
+      case "softmax-topk":
+      case "topk-softmax":
+        throw new Error("topk 使用独立切片路径");
     }
   }
 
@@ -94,6 +101,22 @@ function evaluate(bound: BoundNode, operands: TensorLiteral[]): TensorLiteral {
       const total = numerator.reduce((a, b) => a + b, 0);
       for (const [item, i] of indices.entries()) {
         data[i] = numerator[item] / total;
+      }
+    }
+  } else if (isTopKOp(node.op)) {
+    const topNode = node as Extract<Node, { k: number }>;
+    const axis = topNode.axis >= 0 ? topNode.axis : left.shape.length + topNode.axis;
+    const layout = axisLayout(left.shape, axis);
+    const scratch = createTopKScratch(layout.width);
+    for (let before = 0; before < layout.outer; before++) {
+      for (let after = 0; after < layout.inner; after++) {
+        const origin = before * layout.width * layout.inner + after;
+        gatherLine(left.data, origin, layout.inner, layout.width, scratch);
+        const line = exactTopKLine(scratch.logits, output.dtype, topNode.k, 0, scratch.work);
+        const destination = before * topNode.k * layout.inner + after;
+        for (const candidate of line.candidates) {
+          data[destination + candidate.rank * layout.inner] = candidate.probability;
+        }
       }
     }
   } else {

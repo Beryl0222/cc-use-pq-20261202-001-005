@@ -99,6 +99,12 @@ function infer(node: Node, a: Shape, b: Shape, dims: Dimensions): Shape {
     case "softmax":
       axisIndex(node.axis, a.length);
       return a;
+    case "topk":
+    case "softmax-topk":
+    case "topk-softmax": {
+      const axis = axisIndex(node.axis, a.length);
+      return a.map((dim, i) => i === axis ? node.k : dim);
+    }
     case "transpose":
       demand(node.perm.length === a.length, "SHAPE", "轴排列长度与张量的秩不一致");
       return node.perm.map(axis => a[axis]);

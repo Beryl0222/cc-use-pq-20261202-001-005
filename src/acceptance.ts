@@ -14,6 +14,10 @@ const demo = JSON.parse(readFileSync(new URL("../../fixtures/subtitle.json", imp
   graph: Graph;
   feed: Record<string, TensorLiteral>;
 };
+const spotDemo = JSON.parse(readFileSync(new URL("../../fixtures/spotcheck.json", import.meta.url), "utf8")) as {
+  graph: Graph;
+  feed: Record<string, TensorLiteral>;
+};
 const home = mkdtempSync(join(tmpdir(), "tensor-demo-"));
 const server = workbenchServer(home);
 try {
@@ -73,11 +77,50 @@ try {
   assert.deepEqual(historic.run.outputs, outputs);
   const replay = await call<ReturnType<Workbench["replayRun"]>>("replay-run", { runId: run.id });
   assert.equal(replay.matched, true);
+
+  // 字幕抽查：图声明 K 的轴上 TopK/softmax 批次办理（含优先预留、额度截断与独立参考）。
+  await call("register-graph", { graph: spotDemo.graph });
+  const spotRef = { id: spotDemo.graph.id, version: spotDemo.graph.version };
+  const spotInput = await call<{ id: string }>("register-input", { graph: spotRef, feed: spotDemo.feed });
+  const spot = await call<ReturnType<Workbench["spotCheck"]>>("spot-check", {
+    inputId: spotInput.id, threshold: 0.5, tolerance: 0.001, priority: [0, 7],
+    limits: { maxVisits: 50_000_000, maxExps: 50_000_000, maxWorkspaceBytes: 64 * 2 ** 20 },
+  });
+  assert.equal(spot.value.status, "complete");
+  assert.deepEqual(spot.value.deliverableSlices.sort((a, b) => a - b), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(spot.value.slices[0]!.candidates.length, 5);
+  assert.equal(spot.value.slices[0]!.candidates[0]!.index, 3);
+  assert.equal(spot.value.slices[7]!.candidates[0]!.index, 63);
+  assert.equal(spot.value.slices[0]!.candidates[0]!.meets, true);
+  const spotRefPath = await call<{ slices: Array<{ slice: number; candidates: Array<{ index: number; probability: number }> }> }>(
+    "reference-spot-check", { inputId: spotInput.id, slices: [0, 7], threshold: 0.5 });
+  assert.deepEqual(spotRefPath.slices[0]!.candidates.map(c => c.index),
+    spot.value.slices[0]!.candidates.map(c => c.index));
+  assert.equal(spotRefPath.slices[0]!.candidates[0]!.probability,
+    spot.value.slices[0]!.candidates[0]!.probability);
+  const gated = await call<ReturnType<Workbench["spotCheck"]>>("spot-check", {
+    inputId: spotInput.id, tolerance: 0, priority: [0],
+    limits: { maxVisits: 197, maxExps: 100000, maxWorkspaceBytes: 1 << 20 },
+  });
+  assert.equal(gated.value.status, "partial");
+  assert.deepEqual(gated.value.deliverableSlices, [0]);
+  assert.equal(gated.value.pendingSlices.length, 7);
+  const claimed = await call<{ deliverableSlices: number[] }>("claim-spot-check", { spotCheckId: spot.id });
+  assert.deepEqual(claimed.deliverableSlices, [0, 1, 2, 3, 4, 5, 6, 7]);
+
   console.log(JSON.stringify({
     score: outputs.score.data, quality: outputs.quality.data,
     allocatedBytes: stats.requiredBytes, reusedWrites: stats.reusedWrites,
     budgetRefusal: refusal.error.code, shapeRefusal: shapeError.error.code,
     calibrated: calibration.value.passed, originalVersion: historic.graph.graph.version, replay: replay.matched,
+    spot: {
+      status: spot.value.status, slices: spot.value.slices.length, k: spot.value.k,
+      firstIndex: spot.value.slices[0]!.candidates[0]!.index,
+      lastAxisIndex: spot.value.slices[7]!.candidates[0]!.index,
+      exactSlices: spot.value.usage.exactSlices, approxSlices: spot.value.usage.approxSlices,
+      reducedExps: spot.value.usage.reducedExps,
+      gatedDeliverable: gated.value.deliverableSlices, referenceMatches: true,
+    },
   }));
 } finally {
   await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

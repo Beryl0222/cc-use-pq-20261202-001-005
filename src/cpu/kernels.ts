@@ -1,9 +1,10 @@
 import { BoundNode } from "../graph/bind.js";
 import { count, DType, round, Storage } from "../graph/tensor.js";
-import { WorkbenchError } from "../graph/wire.js";
+import { WorkbenchError, demand } from "../graph/wire.js";
 import { AxisLayout, MatrixLayout, offset, PointLayout } from "./layout.js";
 import { KernelCall } from "./contract.js";
 import { packedMatmul } from "./packed.js";
+import { exactTopKLine, gatherLine, TopKScratch } from "./topk.js";
 
 type Write = (index: number, value: number) => void;
 
@@ -104,6 +105,30 @@ function softmax(data: Storage, layout: AxisLayout, write: Write): number {
   return visits;
 }
 
+function topkAxis(data: Storage, call: Extract<KernelCall, { kind: "topk-axis" }>, dtype: DType,
+  scratchBuffer: ArrayBuffer, write: Write): number {
+  const { outer, inner } = call.layout;
+  const { inputWidth, k } = call;
+  const needed = 2 * inputWidth * 8;
+  demand(scratchBuffer.byteLength >= needed, "PLAN", `topk 暂存区需要 ${needed} 字节`);
+  const scratch: TopKScratch = {
+    logits: new Float64Array(scratchBuffer, 0, inputWidth),
+    work: new Float64Array(scratchBuffer, inputWidth * 8, inputWidth),
+  };
+  for (let before = 0; before < outer; before++) {
+    for (let after = 0; after < inner; after++) {
+      const origin = before * inputWidth * inner + after;
+      gatherLine(data, origin, inner, inputWidth, scratch);
+      const line = exactTopKLine(scratch.logits, dtype, k, 0, scratch.work);
+      const destination = before * k * inner + after;
+      for (const candidate of line.candidates) {
+        write(destination + candidate.rank * inner, candidate.probability);
+      }
+    }
+  }
+  return outer * inner * inputWidth * 3;
+}
+
 export function applyKernel(bound: BoundNode, call: KernelCall, inputs: Storage[], target: Storage,
   scratch: ArrayBuffer): number {
   const [a, b] = inputs;
@@ -124,6 +149,8 @@ export function applyKernel(bound: BoundNode, call: KernelCall, inputs: Storage[
       return reduce(a, call.layout, node.op === "mean", write);
     case "softmax-axis":
       return softmax(a, call.layout, write);
+    case "topk-axis":
+      return topkAxis(a, call, output.dtype, scratch, write);
     case "relu-dense":
       for (let i = 0; i < a.length; i++) write(i, Math.max(0, a[i]));
       return a.length;

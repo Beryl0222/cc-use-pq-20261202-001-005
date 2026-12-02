@@ -106,6 +106,16 @@ export function infer(node: Node, inputs: TensorSpec[]): TensorSpec {
       axisIndex(node.axis, shape.length);
       result = [...shape];
       break;
+    case "topk":
+    case "softmax-topk":
+    case "topk-softmax": {
+      const axis = axisIndex(node.axis, shape.length);
+      demand(Number.isSafeInteger(node.k) && node.k >= 1, "FORMAT", `${node.id} 的 k 必须是正整数`);
+      demand(node.k <= shape[axis], "SHAPE",
+        `${node.id} 声明的 K=${node.k} 超过绑定后轴 ${axis} 的长度 ${shape[axis]}`);
+      result = shape.map((dim, i) => i === axis ? node.k : dim);
+      break;
+    }
     case "transpose":
       demand(node.perm.length === shape.length, "SHAPE", "轴排列长度与张量的秩不一致");
       result = node.perm.map(i => shape[i]);

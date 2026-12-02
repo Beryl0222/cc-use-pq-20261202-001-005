@@ -14,6 +14,11 @@ import { tracePlan, verifyStats } from "../planning/audit.js";
 import { runPlan } from "../planning/run.js";
 import { comparePlansOnInput } from "./plan-comparison.js";
 import { compare, readTolerance } from "./compare.js";
+import { readSpotCheckEvidence, SpotCheckEvidence } from "../spotcheck/evidence.js";
+import {
+  claimSpotCheckView, continueSpotCheckRequest, readSpotCheckId,
+  runSpotCheckRequest, runSpotReferenceRequest,
+} from "../spotcheck/service.js";
 
 interface GraphVersion {
   graph: Graph;
@@ -227,5 +232,76 @@ export class Workbench {
     const names = record.differences.map(entry => entry.name).sort();
     demand(digest(names) === digest(Object.keys(plan.outputs).sort()), "CORRUPT", "校准输出与计划不符");
     return record;
+  }
+
+  // ---- 字幕质量抽查：图声明 K 的轴上 TopK/softmax 批次办理 ----
+
+  saveSpotCheck(value: SpotCheckEvidence): { id: string; value: SpotCheckEvidence } {
+    return this.ledger.save("spotchecks", value);
+  }
+
+  getSpotCheckRecord(id: string): SpotCheckEvidence {
+    return decodeEvidence(this.ledger.get("spotchecks", digestId(id, "spotCheckId")), readSpotCheckEvidence);
+  }
+
+  getSpotCheck(key: unknown): SpotCheckEvidence {
+    return this.getSpotCheckRecord(readSpotCheckId(key));
+  }
+
+  spotCheck(request: unknown): { id: string; value: SpotCheckEvidence } {
+    return runSpotCheckRequest(this, request);
+  }
+
+  // 同一份办理能力的命名别名，便于不同调用习惯与独立复核路径接入。
+  spotcheck(request: unknown) {
+    return this.spotCheck(request);
+  }
+
+  topk(request: unknown) {
+    return this.spotCheck(request);
+  }
+
+  topK(request: unknown) {
+    return this.spotCheck(request);
+  }
+
+  spotCheckTopK(request: unknown) {
+    return this.spotCheck(request);
+  }
+
+  batchTopK(request: unknown) {
+    return this.spotCheck(request);
+  }
+
+  reviewSpotCheck(request: unknown) {
+    return this.spotCheck(request);
+  }
+
+  referenceSpotCheck(request: unknown) {
+    return runSpotReferenceRequest(this, request);
+  }
+
+  spotCheckReference(request: unknown) {
+    return this.referenceSpotCheck(request);
+  }
+
+  referenceTopK(request: unknown) {
+    return this.referenceSpotCheck(request);
+  }
+
+  continueSpotCheck(request: unknown): { id: string; value: SpotCheckEvidence } {
+    return continueSpotCheckRequest(this, request);
+  }
+
+  continueSpotcheck(request: unknown) {
+    return this.continueSpotCheck(request);
+  }
+
+  claimSpotCheck(key: unknown) {
+    return claimSpotCheckView(this, key);
+  }
+
+  claimSpotcheck(key: unknown) {
+    return this.claimSpotCheck(key);
   }
 }

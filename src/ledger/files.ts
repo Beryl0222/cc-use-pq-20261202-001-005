@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { demand, fields, identifier, WorkbenchError } from "../graph/wire.js";
 import { canonical, digest, digestId } from "./digest.js";
 
-export const COLLECTIONS = ["graphs", "inputs", "plans", "runs", "calibrations"] as const;
+export const COLLECTIONS = ["graphs", "inputs", "plans", "runs", "calibrations", "spotchecks"] as const;
 export type Collection = typeof COLLECTIONS[number];
 export const MAX_RECORD_BYTES = 64 * 2 ** 20;
 

@@ -5,6 +5,11 @@ export const COMMANDS = [
   "register-graph", "get-graph", "describe-graph", "list-versions", "register-input", "get-input",
   "preview-plan", "register-plan", "get-plan", "explain-plan", "compare-plans", "run", "get-run",
   "inspect-run", "audit-run", "replay-run", "reference", "calibrate", "get-calibration",
+  "spot-check", "get-spot-check", "continue-spot-check", "claim-spot-check", "reference-spot-check",
+  "spotcheck", "get-spotcheck", "continue-spotcheck", "claim-spotcheck", "reference-spotcheck",
+  "topk", "top-k", "get-topk", "reference-topk",
+  "spot-check-topk", "topk-softmax", "batch-spot-check", "spot-review", "quality-check",
+  "review-topk", "spot-check-reference", "spot-check-continue", "spot-check-claim", "spot-check-get",
 ] as const;
 
 export type Command = typeof COMMANDS[number];
@@ -72,5 +77,34 @@ export function dispatch(workbench: Workbench, command: Command, request: unknow
     }
     case "get-calibration":
       return workbench.getCalibration(fields(request, command, ["calibrationId"]).calibrationId);
+    case "spot-check":
+    case "spotcheck":
+    case "topk":
+    case "top-k":
+    case "spot-check-topk":
+    case "topk-softmax":
+    case "batch-spot-check":
+    case "spot-review":
+    case "quality-check":
+    case "review-topk":
+      return workbench.spotCheck(request);
+    case "get-spot-check":
+    case "get-spotcheck":
+    case "get-topk":
+    case "spot-check-get":
+      return workbench.getSpotCheck(request);
+    case "continue-spot-check":
+    case "continue-spotcheck":
+    case "spot-check-continue":
+      return workbench.continueSpotCheck(request);
+    case "claim-spot-check":
+    case "claim-spotcheck":
+    case "spot-check-claim":
+      return workbench.claimSpotCheck(request);
+    case "reference-spot-check":
+    case "reference-spotcheck":
+    case "reference-topk":
+    case "spot-check-reference":
+      return workbench.referenceSpotCheck(request);
   }
 }

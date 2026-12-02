@@ -1,12 +1,18 @@
 import { array, demand, fields, identifier, integer, named, option } from "./wire.js";
-import { InputSpec, MAX_RANK, readInputSpec, readTensor, TensorLiteral } from "./tensor.js";
+import { InputSpec, MAX_ELEMENTS, MAX_RANK, readInputSpec, readTensor, TensorLiteral } from "./tensor.js";
 
-export const OPS = ["add", "mul", "relu", "matmul", "sum", "mean", "softmax", "transpose"] as const;
+export const OPS = ["add", "mul", "relu", "matmul", "sum", "mean", "softmax", "topk", "softmax-topk", "topk-softmax", "transpose"] as const;
 export type Op = typeof OPS[number];
+export const TOPK_OPS = ["topk", "softmax-topk", "topk-softmax"] as const;
+export type TopKOp = typeof TOPK_OPS[number];
+export function isTopKOp(op: string): op is TopKOp {
+  return (TOPK_OPS as readonly string[]).includes(op);
+}
 export type Node =
   | { id: string; op: "add" | "mul" | "matmul" | "relu"; args: string[] }
   | { id: string; op: "sum" | "mean"; args: string[]; axis: number; keepDims: boolean }
   | { id: string; op: "softmax"; args: string[]; axis: number }
+  | { id: string; op: TopKOp; args: string[]; axis: number; k: number }
   | { id: string; op: "transpose"; args: string[]; perm: number[] };
 
 export interface Graph {
@@ -21,7 +27,7 @@ export interface Graph {
 
 function readNode(value: unknown, index: number): Node {
   const path = `nodes[${index}]`;
-  const raw = fields(value, path, ["id", "op", "args"], ["axis", "keepDims", "perm"]);
+  const raw = fields(value, path, ["id", "op", "args"], ["axis", "keepDims", "perm", "k"]);
   const id = identifier(raw.id, `${path}.id`);
   const op = option(raw.op, `${path}.op`, OPS);
   const binary = op === "matmul" || op === "add" || op === "mul";
@@ -36,6 +42,15 @@ function readNode(value: unknown, index: number): Node {
     case "softmax":
       fields(raw, path, ["id", "op", "args", "axis"]);
       return { id, op, args, axis: integer(raw.axis, `${path}.axis`, -MAX_RANK, MAX_RANK - 1) };
+    case "topk":
+    case "softmax-topk":
+    case "topk-softmax":
+      fields(raw, path, ["id", "op", "args", "axis", "k"]);
+      return {
+        id, op, args,
+        axis: integer(raw.axis, `${path}.axis`, -MAX_RANK, MAX_RANK - 1),
+        k: integer(raw.k, `${path}.k`, 1, MAX_ELEMENTS),
+      };
     case "transpose": {
       fields(raw, path, ["id", "op", "args", "perm"]);
       const perm = array(raw.perm, `${path}.perm`, MAX_RANK)

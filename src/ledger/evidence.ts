@@ -43,7 +43,7 @@ export interface CalibrationEvidence {
 
 const KERNELS: readonly Kernel[] = [
   "point-strided", "point-dense", "relu-dense", "matmul-scalar", "matmul-tiled",
-  "matmul-packed", "reduce-axis", "softmax-axis", "transpose-copy",
+  "matmul-packed", "reduce-axis", "softmax-axis", "topk-axis", "transpose-copy",
 ];
 
 export function graphRef(value: unknown): GraphRef {
